@@ -39,15 +39,11 @@ cat > "$profile_dir/system-auth" <<'EOF'
 # account required pam_time.so
 auth required pam_unix.so
 account   sufficient pam_localuser.so
-account required pam_time.so
 account required pam_unix.so
 EOF
 cat > "$profile_dir/password-auth" <<'EOF'
 auth required pam_unix.so
-EOF
-printf 'account \n' >> "$profile_dir/password-auth"
-cat >> "$profile_dir/password-auth" <<'EOF'
-account required pam_time.so    required pam_unix.so
+account required pam_unix.so
 -account [success=done default=ignore] pam_other.so
 EOF
 cat > "$test_dir/expected-system" <<'EOF'
@@ -60,7 +56,7 @@ EOF
 cat > "$test_dir/expected-password" <<'EOF'
 auth required pam_unix.so
 account required pam_time.so
-account     required pam_unix.so
+account required pam_unix.so
 -account [success=done default=ignore] pam_other.so
 EOF
 

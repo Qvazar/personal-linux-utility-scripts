@@ -86,40 +86,25 @@ for pam_file in "$profile_dir/system-auth" "$profile_dir/password-auth"; do
 done
 
 # Place an unconditional required rule before any account rule, including
-# rules that can short-circuit the stack. Normalize previously inserted copies.
+# rules that can short-circuit the stack.
 for pam_file in "$profile_dir/system-auth" "$profile_dir/password-auth"; do
+    if grep -Eq '^[[:space:]]*account[[:space:]]+required[[:space:]]+pam_time[.]so[[:space:]]*$' "$pam_file"; then
+        continue
+    fi
+
     tmp_file=$(mktemp "$profile_dir/.pam-time.XXXXXX")
     trap 'rm -f "$tmp_file"' EXIT
     trap 'exit 1' HUP INT TERM
     cp -p "$pam_file" "$tmp_file"
     if ! awk '
-        function emit(line) {
-            if (line ~ /^[[:space:]]*-?account[[:space:]]/ && !inserted) {
+        {
+            if (!inserted && $0 ~ /^[[:space:]]*-?account[[:space:]]/) {
                 print "account required pam_time.so"
                 inserted = 1
             }
-            if (line !~ /^[[:space:]]*account[[:space:]]+required[[:space:]]+pam_time[.]so[[:space:]]*$/)
-                print line
-        }
-        {
-            # Repair the split first rule produced by the previous insertion.
-            if (pending != "") {
-                if ($0 ~ /^account required pam_time[.]so[[:space:]]*[^[:space:]]/) {
-                    emit(pending substr($0, length("account required pam_time.so") + 1))
-                    pending = ""
-                    next
-                }
-                emit(pending)
-                pending = ""
-            }
-            if ($0 ~ /^[[:space:]]*account[[:space:]]+$/) {
-                pending = $0
-                next
-            }
-            emit($0)
+            print
         }
         END {
-            if (pending != "") emit(pending)
             if (!inserted) exit 1
         }
     ' "$pam_file" > "$tmp_file"; then
