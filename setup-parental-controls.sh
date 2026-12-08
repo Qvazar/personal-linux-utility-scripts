@@ -191,10 +191,10 @@ check_time_allowed() {
 
 lock_sessions() {
     local members
-    members=\$(getent group children | cut -d: -f4)
+    members=$(getent group children | cut -d: -f4)
 
-    loginctl list-sessions -j | jq -r --arg members "\$members" '(\$members | split(",")) as \$m | .[] | select(.class == "user" and .seat != null and .seat != "" and (.user as \$u | \$m | index(\$u))) | .session' | while read -r session; do
-        loginctl lock-session "\$session" 2>/dev/null && echo "Locked session \$session"
+    loginctl list-sessions -j | jq -r --arg members "$members" '($members | split(",")) as $m | .[] | select(.class == "user" and .seat != null and .seat != "" and (.user as $u | $m | index($u))) | .session' | while read -r session; do
+        loginctl lock-session "$session" 2>/dev/null && echo "Locked session $session"
     done
 }
 
