@@ -14,7 +14,10 @@ ALLOWED_HOURS=0900-1900
 
 # Create the children group if it doesn't exist
 if ! getent group children >/dev/null; then
-	groupadd children
+	if ! groupadd children; then
+		echo "Failed to create children group" >&2
+		exit 1
+	fi
 fi
 
 # Let the administrator choose local user accounts to add to the children group
@@ -41,7 +44,11 @@ if [ -n "$local_users" ]; then
         fi
 
         usermod -aG children "$username"
-        echo "Added $username to the children group."
+        if [ $? -eq 0 ]; then
+            echo "Added $username to the children group."
+        else
+            echo "Failed to add $username to the children group." >&2
+        fi
     done
 else
     echo "No local user accounts available to add to the children group."
@@ -81,7 +88,10 @@ profile_dir="/etc/authselect/custom/parental-controls"
 
 # Create custom profile based on current profile if it does not exist
 if [ ! -d "$profile_dir" ]; then
-    authselect create-profile parental-controls --base-on="$current_profile"
+	if ! authselect create-profile parental-controls --base-on="$current_profile"; then
+		echo "Failed to create parental-controls profile" >&2
+		exit 1
+	fi
 fi
 
 # Add pam_time.so to the custom profile for time enforcement
@@ -93,9 +103,11 @@ insert_pam_time_after_account() {
     /^[[:space:]]*account[[:space:]]/ { last_account = NR }
     END {
         if (last_account > 0) {
+            line_num = 0
             while ((getline line < "'"$file"'") > 0) {
+                line_num++
                 print line
-                if (NR == last_account) {
+                if (line_num == last_account) {
                     print "account     required                                     pam_time.so"
                 }
             }
@@ -117,7 +129,6 @@ if [ -f "$profile_dir/password-auth" ]; then
     if ! grep -q "pam_time.so" "$profile_dir/password-auth"; then
         insert_pam_time_after_account "$profile_dir/password-auth"
     fi
-fi
 fi
 
 
@@ -171,9 +182,9 @@ check_time_allowed() {
     local end_hour="${ALLOWED_HOURS#*-}"
     local current_hour=$(date +%H)
     
-    start_hour="${start_hour#0}"
-    end_hour="${end_hour#0}"
-    current_hour="${current_hour#0}"
+    # Extract last 2 digits (the hour portion) to handle times like 0900
+    start_hour="${start_hour: -2}"
+    end_hour="${end_hour: -2}"
     
     [ "$current_hour" -ge "$start_hour" ] && [ "$current_hour" -lt "$end_hour" ]
 }
