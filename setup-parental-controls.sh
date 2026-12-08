@@ -178,15 +178,11 @@ else
 fi
 
 check_time_allowed() {
-    local start_hour="${ALLOWED_HOURS%-*}"
-    local end_hour="${ALLOWED_HOURS#*-}"
-    local current_hour=$(date +%H)
-    
-    # Extract last 2 digits (the hour portion) to handle times like 0900
-    start_hour="${start_hour: -2}"
-    end_hour="${end_hour: -2}"
-    
-    [ "$current_hour" -ge "$start_hour" ] && [ "$current_hour" -lt "$end_hour" ]
+    local start_time="${ALLOWED_HOURS%-*}"
+    local end_time="${ALLOWED_HOURS#*-}"
+    local current_time=$(date +%H%M)
+
+    [ "$current_time" -ge "$start_time" ] && [ "$current_time" -lt "$end_time" ]
 }
 
 lock_sessions() {
