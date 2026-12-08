@@ -140,11 +140,11 @@ else
     select_cmd="authselect select custom/parental-controls"
     if [ -n "$current_features" ]; then
         for feature in $current_features; do
-            select_cmd="$select_cmd --enable=$feature"
+            select_cmd="$select_cmd $feature"
         done
     fi
 
-    $select_cmd --force 2>/dev/null || {
+    $select_cmd --force || {
         echo "Warning: Failed to apply parental-controls profile with authselect" >&2
     }
 fi
