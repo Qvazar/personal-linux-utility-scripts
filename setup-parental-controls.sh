@@ -77,38 +77,70 @@ if [ ! -d "$profile_dir" ]; then
     authselect create-profile parental-controls --base-on="$current_profile"
 fi
 
-# Add pam_time.so to the custom profile for time enforcement
-
-# Add pam_time.so to system-auth (account phase) for time enforcement
-if [ -f "$profile_dir/system-auth" ]; then
-    if ! grep -q 'pam_time.so' "$profile_dir/system-auth"; then
-        sed -i '0,/^[[:space:]]*account[[:space:]]/s//&\
-account required pam_time.so/' "$profile_dir/system-auth"
+# Ensure both templates exist before changing either one.
+for pam_file in "$profile_dir/system-auth" "$profile_dir/password-auth"; do
+    if [ ! -f "$pam_file" ] || ! grep -Eq '^[[:space:]]*-?account[[:space:]]' "$pam_file"; then
+        echo "Missing PAM account rules in $pam_file." >&2
+        exit 1
     fi
-fi
+done
 
-# Add pam_time.so to password-auth (account phase) for time enforcement
-if [ -f "$profile_dir/password-auth" ]; then
-    if ! grep -q "pam_time.so" "$profile_dir/password-auth"; then
-        sed -i '0,/^[[:space:]]*account[[:space:]]/s//&\
-account required pam_time.so/' "$profile_dir/password-auth"
+# Place an unconditional required rule before any account rule, including
+# rules that can short-circuit the stack. Normalize previously inserted copies.
+for pam_file in "$profile_dir/system-auth" "$profile_dir/password-auth"; do
+    tmp_file=$(mktemp "$profile_dir/.pam-time.XXXXXX")
+    trap 'rm -f "$tmp_file"' EXIT
+    trap 'exit 1' HUP INT TERM
+    cp -p "$pam_file" "$tmp_file"
+    if ! awk '
+        function emit(line) {
+            if (line ~ /^[[:space:]]*-?account[[:space:]]/ && !inserted) {
+                print "account required pam_time.so"
+                inserted = 1
+            }
+            if (line !~ /^[[:space:]]*account[[:space:]]+required[[:space:]]+pam_time[.]so[[:space:]]*$/)
+                print line
+        }
+        {
+            # Repair the split first rule produced by the previous insertion.
+            if (pending != "") {
+                if ($0 ~ /^account required pam_time[.]so[[:space:]]*[^[:space:]]/) {
+                    emit(pending substr($0, length("account required pam_time.so") + 1))
+                    pending = ""
+                    next
+                }
+                emit(pending)
+                pending = ""
+            }
+            if ($0 ~ /^[[:space:]]*account[[:space:]]+$/) {
+                pending = $0
+                next
+            }
+            emit($0)
+        }
+        END {
+            if (pending != "") emit(pending)
+            if (!inserted) exit 1
+        }
+    ' "$pam_file" > "$tmp_file"; then
+        echo "Failed to update PAM account rules in $pam_file." >&2
+        exit 1
     fi
-fi
+    mv -f "$tmp_file" "$pam_file"
+    trap - EXIT HUP INT TERM
+done
 
 # Apply the custom profile with the same features as the current profile
 # First check if the current profile is the parental-controls profile
 if [ "$current_profile" = "custom/parental-controls" ]; then
-    echo "Parental-controls profile is already active."
+    authselect apply-changes
 else
-    select_cmd="authselect select custom/parental-controls"
+    set -- select custom/parental-controls
     if [ -n "$current_features" ]; then
         for feature in $current_features; do
-            select_cmd="$select_cmd --enable=$feature"
+            set -- "$@" "--enable=$feature"
         done
     fi
-
-    $select_cmd --force 2>/dev/null || {
-        echo "Warning: Failed to apply parental-controls profile with authselect" >&2
-    }
+    authselect "$@" --force
 fi
 
