@@ -1,0 +1,46 @@
+[
+        {
+                "session" : "1",
+                "uid" : 1001,
+                "user" : "fjaj",
+                "seat" : "seat0",
+                "leader" : 2379,
+                "class" : "user",
+                "tty" : "tty1",
+                "idle" : false,
+                "since" : null
+        },
+        {
+                "session" : "2",
+                "uid" : 1001,
+                "user" : "fjaj",
+                "seat" : null,
+                "leader" : 2397,
+                "class" : "manager",
+                "tty" : null,
+                "idle" : false,
+                "since" : null
+        },
+        {
+                "session" : "3",
+                "uid" : 1000,
+                "user" : "sj",
+                "seat" : null,
+                "leader" : 5041,
+                "class" : "user",
+                "tty" : "pts/1",
+                "idle" : false,
+                "since" : null
+        },
+        {
+                "session" : "4",
+                "uid" : 1000,
+                "user" : "sj",
+                "seat" : null,
+                "leader" : 5048,
+                "class" : "manager",
+                "tty" : null,
+                "idle" : false,
+                "since" : null
+        }
+]
