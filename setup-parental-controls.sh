@@ -79,18 +79,19 @@ fi
 
 # Add pam_time.so to the custom profile for time enforcement
 
-
 # Add pam_time.so to system-auth (account phase) for time enforcement
 if [ -f "$profile_dir/system-auth" ]; then
-    if ! grep -q "pam_time.so" "$profile_dir/system-auth"; then
-        sed -i '/^account[[:space:]]/a account required pam_time.so' "$profile_dir/system-auth"
+    if ! grep -q 'pam_time.so' "$profile_dir/system-auth"; then
+        sed -i '0,/^[[:space:]]*account[[:space:]]/s//&\
+account required pam_time.so/' "$profile_dir/system-auth"
     fi
 fi
 
 # Add pam_time.so to password-auth (account phase) for time enforcement
 if [ -f "$profile_dir/password-auth" ]; then
     if ! grep -q "pam_time.so" "$profile_dir/password-auth"; then
-        sed -i '/^account[[:space:]]/a account required pam_time.so' "$profile_dir/password-auth"
+        sed -i '0,/^[[:space:]]*account[[:space:]]/s//&\
+account required pam_time.so/' "$profile_dir/password-auth"
     fi
 fi
 
