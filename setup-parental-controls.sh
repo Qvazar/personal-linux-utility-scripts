@@ -58,8 +58,11 @@ fi
 # Set up PAM to use pam_time.so with authselect on Bazzite KDE
 # Get current profile and its features
 current_info=$(authselect current 2>/dev/null) || current_info=""
-current_profile=$(echo "$current_info" | head -n1 | awk '{print $1}')
-current_features=$(echo "$current_info" | tail -n +2 | grep -E '^\+' | awk '{print $1}' | sed 's/^+//')
+current_profile=$(printf '%s\n' "$current_info" | awk -F': ' '/^Profile ID:/ { print $2; exit }')
+current_features=$(printf '%s\n' "$current_info" | awk '
+    /^Enabled features:/ { in_features = 1; next }
+    in_features && /^- / { sub(/^- /, ""); print }
+')
 
 # Exit if no current PAM profile is found
 if [ -z "$current_profile" ]; then
