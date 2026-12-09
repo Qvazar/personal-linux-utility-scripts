@@ -1,5 +1,11 @@
 #!/bin/sh
 
+#ALLOWED_DURATION=2h
+ALLOWED_HOURS=0900-1900
+SESSION_LOCK_COMMAND=lock-session
+
+
+
 set -e
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -8,8 +14,15 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 
-ALLOWED_DURATION=2h
-ALLOWED_HOURS=0900-1900
+# Write configuration file for parental controls
+mkdir -p /etc/parental-controls
+cat > /etc/parental-controls/config << EOF
+ALLOWED_HOURS=$ALLOWED_HOURS
+SESSION_LOCK_COMMAND=$SESSION_LOCK_COMMAND
+EOF
+
+chmod 644 /etc/parental-controls/config
+echo "Configuration saved to /etc/parental-controls/config"
 
 
 # Create the children group if it doesn't exist
@@ -57,11 +70,11 @@ fi
 
 ##### BEGIN /etc/security/time.conf ######
 
-# Add time restrictions for the children group in PAM time configuration
-if grep -Fq '*;*;%children;' /etc/security/time.conf; then
-    sed -i "s|^\\*;\\*;%children;.*$|*;*;%children;Al$ALLOWED_HOURS|" /etc/security/time.conf
+# Add time restrictions for all users in PAM time configuration. Group filtering will happen in authselect
+if grep -Fq '^kde;\*;\*;' /etc/security/time.conf; then
+    sed -i "s|^kde;\*;\*;.*$|kde;\*;\*;Al$ALLOWED_HOURS|" /etc/security/time.conf
 else
-    echo "*;*;%children;Al$ALLOWED_HOURS" | tee -a /etc/security/time.conf
+    echo "kde;*;*;Al$ALLOWED_HOURS" >> /etc/security/time.conf
 fi
 
 ##### END /etc/security/time.conf ######
@@ -69,98 +82,32 @@ fi
 
 ##### BEGIN PAM profile for parental controls ######
 
-# Set up PAM to use pam_time.so with authselect on Bazzite KDE
-# Get current profile and its features
-current_info=$(authselect current 2>/dev/null) || current_info=""
-current_profile=$(printf '%s\n' "$current_info" | awk -F': ' '/^Profile ID:/ { print $2; exit }')
-current_features=$(printf '%s\n' "$current_info" | awk '
-    /^Enabled features:/ { in_features = 1; next }
-    in_features && /^- / { sub(/^- /, ""); print }
-')
+# Set up PAM to use pam_time.so with authselect on Bazzite KDE logins
+# Add pam_time.so to the KDE PAM configuration for time enforcement
 
-# Exit if no current PAM profile is found
-if [ -z "$current_profile" ]; then
-    echo "No current PAM profile. Is authselect configured?" >&2
-    exit 1
-fi
+# Copy files from the immutable boot image to /etc/pam.d if they don't already exist there
+cp -u /usr/lib/pam.d/plasmalogin{,-autologin} /etc/pam.d/
 
-profile_dir="/etc/authselect/custom/parental-controls"
+# Add pam_succeed_if.so and pam_time.so to KDE PAM configuration for parental controls
+pam_files=("/etc/pam.d/kde" "/etc/pam.d/plasmalogin{,-autologin}")
 
-# Create custom profile based on current profile if it does not exist
-if [ ! -d "$profile_dir" ]; then
-	if ! authselect create-profile parental-controls --base-on="$current_profile"; then
-		echo "Failed to create parental-controls profile" >&2
-		exit 1
-	fi
-fi
-
-# Add pam_time.so to the custom profile for time enforcement
-
-# Helper function to insert pam_time after last account line
-insert_pam_time_after_account() {
-    local file="$1"
-    awk '
-    /^[[:space:]]*account[[:space:]]/ { last_account = NR }
-    END {
-        if (last_account > 0) {
-            line_num = 0
-            while ((getline line < "'"$file"'") > 0) {
-                line_num++
-                print line
-                if (line_num == last_account) {
-                    print "account     required                                     pam_time.so"
-                }
-            }
-            close("'"$file"'")
+for pam_file in "${pam_files[@]}"; do
+    if ! grep -q 'BEGIN Parental controls' "$pam_file"; then
+        echo "Adding parental controls to $pam_file"
+        awk '
+        /^[[:space:]]*account[[:space:]]+include/ && !inserted {
+            print "# BEGIN Parental controls"
+            print "account     [success=1 default=ignore] pam_succeed_if.so user notingroup children"
+            print "account     required                   pam_time.so"
+            print "# END Parental controls"
+            inserted = 1
         }
-    }
-    ' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
-}
-
-# Add pam_time.so to system-auth (account phase) for time enforcement
-if [ -f "$profile_dir/system-auth" ]; then
-    if ! grep -q 'pam_time.so' "$profile_dir/system-auth"; then
-        insert_pam_time_after_account "$profile_dir/system-auth"
+        { print }
+        ' "$pam_file" > "$pam_file.tmp" && mv "$pam_file.tmp" "$pam_file"
     fi
-fi
-
-# Add pam_time.so to password-auth (account phase) for time enforcement
-if [ -f "$profile_dir/password-auth" ]; then
-    if ! grep -q "pam_time.so" "$profile_dir/password-auth"; then
-        insert_pam_time_after_account "$profile_dir/password-auth"
-    fi
-fi
-
-
-# Apply the custom profile with the same features as the current profile
-# First check if the current profile is the parental-controls profile
-if [ "$current_profile" = "custom/parental-controls" ]; then
-    echo "Parental-controls profile is already active."
-else
-    select_cmd="authselect select custom/parental-controls"
-    if [ -n "$current_features" ]; then
-        for feature in $current_features; do
-            select_cmd="$select_cmd $feature"
-        done
-    fi
-
-    $select_cmd --force || {
-        echo "Warning: Failed to apply parental-controls profile with authselect" >&2
-    }
-fi
+done
 
 ##### END PAM profile for parental controls ######
-
-
-
-# Write configuration file for parental controls
-mkdir -p /etc/parental-controls
-cat > /etc/parental-controls/config << EOF
-ALLOWED_HOURS=$ALLOWED_HOURS
-EOF
-
-chmod 644 /etc/parental-controls/config
-echo "Configuration saved to /etc/parental-controls/config"
 
 
 ### BEGIN session lock service for parental controls ###
@@ -190,7 +137,9 @@ lock_sessions() {
     members=$(getent group children | cut -d: -f4)
 
     loginctl list-sessions -j | jq -r --arg members "$members" '($members | split(",")) as $m | .[] | select(.class == "user" and .seat != null and .seat != "" and (.user as $u | $m | index($u))) | .session' | while read -r session; do
-        loginctl lock-session "$session" 2>/dev/null && echo "Locked session $session"
+        if [ "$(loginctl show-session "$session" -p LockedHint --value)" = "no" ]; then
+            loginctl "${SESSION_LOCK_COMMAND:-lock-session}" "$session" && echo "Sent ${SESSION_LOCK_COMMAND:-lock-session} to $session"
+        fi
     done
 }
 
@@ -248,11 +197,11 @@ else
 fi
 
 # Update /etc/security/time.conf with new ALLOWED_HOURS
-if grep -Fq '*;*;%children;' /etc/security/time.conf; then
-    sed -i "s|^\\*;\\*;%children;.*$|*;*;%children;Al$ALLOWED_HOURS|" /etc/security/time.conf
+if grep -Fq 'kde;*;*;' /etc/security/time.conf; then
+    sed -i "s|^kde;\\*;\\*;.*$|kde;*;*;Al$ALLOWED_HOURS|" /etc/security/time.conf
     echo "Updated /etc/security/time.conf with ALLOWED_HOURS=$ALLOWED_HOURS"
 else
-    echo "*;*;%children;Al$ALLOWED_HOURS" | tee -a /etc/security/time.conf
+    echo "kde;*;*;Al$ALLOWED_HOURS" | tee -a /etc/security/time.conf
     echo "Added ALLOWED_HOURS=$ALLOWED_HOURS to /etc/security/time.conf"
 fi
 EOF
