@@ -71,7 +71,7 @@ fi
 ##### BEGIN /etc/security/time.conf ######
 
 # Add time restrictions for all users in PAM time configuration. Group filtering will happen in authselect
-if grep -Fq '^kde;\*;\*;' /etc/security/time.conf; then
+if grep -q '^kde;\*;\*;' /etc/security/time.conf; then
     sed -i "s|^kde;\*;\*;.*$|kde;\*;\*;Al$ALLOWED_HOURS|" /etc/security/time.conf
 else
     echo "kde;*;*;Al$ALLOWED_HOURS" >> /etc/security/time.conf
@@ -86,12 +86,10 @@ fi
 # Add pam_time.so to the KDE PAM configuration for time enforcement
 
 # Copy files from the immutable boot image to /etc/pam.d if they don't already exist there
-cp -u /usr/lib/pam.d/plasmalogin{,-autologin} /etc/pam.d/
+cp -u /usr/lib/pam.d/plasmalogin /usr/lib/pam.d/plasmalogin-autologin /etc/pam.d/
 
 # Add pam_succeed_if.so and pam_time.so to KDE PAM configuration for parental controls
-pam_files=("/etc/pam.d/kde" "/etc/pam.d/plasmalogin{,-autologin}")
-
-for pam_file in "${pam_files[@]}"; do
+for pam_file in /etc/pam.d/kde /etc/pam.d/plasmalogin /etc/pam.d/plasmalogin-autologin; do
     if ! grep -q 'BEGIN Parental controls' "$pam_file"; then
         echo "Adding parental controls to $pam_file"
         awk '
